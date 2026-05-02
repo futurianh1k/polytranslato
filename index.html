@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PolyTranslator - 동시 다국어 번역기</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Sans+KR:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src='https://unpkg.com/tesseract.js@4.1.1/dist/tesseract.min.js'></script>
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans KR', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .language-chip {
+            transition: all 0.2s ease;
+            cursor: pointer;
+            user-select: none;
+        }
+        .language-chip:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        .language-chip.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-color: transparent;
+        }
+        .result-card {
+            transition: all 0.3s ease;
+            animation: fadeInUp 0.5s ease forwards;
+        }
+        .result-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 12px 24px rgba(0,0,0,0.1);
+        }
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .mic-recording {
+            animation: pulse 1.5s infinite;
+            background-color: #ef4444 !important;
+            color: white !important;
+        }
+        @keyframes pulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            50% { box-shadow: 0 0 0 12px rgba(239, 68, 68, 0); }
+        }
+        .loading-spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .ocr-preview {
+            max-height: 200px;
+            object-fit: contain;
+            border-radius: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 3px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 3px;
+        }
+        .copy-btn:active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body class="py-8 px-4">
+    <div class="max-w-6xl mx-auto">
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white/20 backdrop-blur mb-4">
+                <i class="fas fa-language text-3xl text-white"></i>
+            </div>
+            <h1 class="text-4xl font-bold text-white mb-2">PolyTranslator</h1>
+            <p class="text-white/80 text-lg">텍스트, 음성, 이미지를 한 번에 여러 언어로 번역하세요</p>
+        </header>
+
+        <!-- Main Input Panel -->
+        <div class="glass-panel rounded-2xl shadow-2xl p-6 mb-6">
+            <!-- Source Language & Tools -->
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div class="flex items-center gap-2">
+                    <label class="text-sm font-medium text-gray-600">원본 언어:</label>
+                    <select id="sourceLang" class="px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-purple-500">
+                        <option value="Autodetect">자동 감지</option>
+                        <option value="ko">한국어</option>
+                        <option value="en" selected>English</option>
+                        <option value="ja">日本語</option>
+                        <option value="zh">中文</option>
+                        <option value="es">Español</option>
+                        <option value="fr">Français</option>
+                        <option value="de">Deutsch</option>
+                        <option value="it">Italiano</option>
+                        <option value="ru">Русский</option>
+                        <option value="pt">Português</option>
+                    </select>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="micBtn" class="flex items-center gap-2 px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium transition-colors" title="음성 입력">
+                        <i class="fas fa-microphone"></i>
+                        <span class="hidden sm:inline">음성</span>
+                    </button>
+                    <button id="imageBtn" class="flex items-center gap-2 px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium transition-colors" title="이미지에서 텍스트 추출">
+                        <i class="fas fa-camera"></i>
+                        <span class="hidden sm:inline">이미지</span>
+                    </button>
+                    <input type="file" id="imageInput" accept="image/*" class="hidden">
+                    <button id="clearBtn" class="flex items-center gap-2 px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium transition-colors" title="지우기">
+                        <i class="fas fa-trash-alt"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Text Input -->
+            <div class="relative mb-4">
+                <textarea id="inputText" rows="4" placeholder="번역할 텍스트를 입력하세요..." 
+                    class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent resize-none text-gray-800 text-base custom-scrollbar"></textarea>
+                <div class="absolute bottom-3 right-3 text-xs text-gray-400">
+                    <span id="charCount">0</span> 자
+                </div>
+            </div>
+
+            <!-- OCR Preview Area -->
+            <div id="ocrArea" class="hidden mb-4 p-4 bg-gray-50 rounded-xl border border-gray-200">
+                <div class="flex items-start gap-4">
+                    <img id="ocrPreview" class="ocr-preview max-w-[150px]" src="" alt="OCR 이미지">
+                    <div class="flex-1">
+                        <div class="flex items-center gap-2 mb-2">
+                            <div id="ocrLoading" class="loading-spinner"></div>
+                            <span id="ocrStatus" class="text-sm text-gray-600">이미지에서 텍스트를 추출하는 중...</span>
+                        </div>
+                        <p id="ocrResult" class="text-sm text-gray-800 hidden"></p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Target Language Selection -->
+            <div class="mb-6">
+                <div class="flex items-center justify-between mb-3">
+                    <label class="text-sm font-medium text-gray-700">번역할 언어 선택 (여러 개 선택 가능):</label>
+                    <div class="flex gap-2">
+                        <button id="selectAllBtn" class="text-xs px-3 py-1 rounded-full bg-purple-100 text-purple-700 hover:bg-purple-200 transition-colors">전체 선택</button>
+                        <button id="deselectAllBtn" class="text-xs px-3 py-1 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors">전체 해제</button>
+                    </div>
+                </div>
+                <div id="languageChips" class="flex flex-wrap gap-2">
+                    <!-- Generated by JS -->
+                </div>
+            </div>
+
+            <!-- Translate Button -->
+            <button id="translateBtn" class="w-full py-4 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white font-semibold text-lg shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-0.5 active:translate-y-0">
+                <i class="fas fa-paper-plane mr-2"></i>
+                번역하기
+            </button>
+        </div>
+
+        <!-- Loading Indicator -->
+        <div id="mainLoading" class="hidden text-center py-8">
+            <div class="inline-block loading-spinner w-10 h-10 mb-3"></div>
+            <p class="text-white/90">번역 중입니다...</p>
+        </div>
+
+        <!-- Results Area -->
+        <div id="resultsArea" class="hidden">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-semibold text-white">번역 결과</h2>
+                <button id="copyAllBtn" class="flex items-center gap-2 px-4 py-2 rounded-lg bg-white/20 backdrop-blur text-white text-sm font-medium hover:bg-white/30 transition-colors">
+                    <i class="fas fa-copy"></i>
+                    전체 복사
+                </button>
+            </div>
+            <div id="resultsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <!-- Generated by JS -->
+            </div>
+        </div>
+
+        <!-- History Section -->
+        <div id="historySection" class="hidden mt-8">
+            <h2 class="text-xl font-semibold text-white mb-4">번역 기록</h2>
+            <div id="historyList" class="space-y-3">
+                <!-- Generated by JS -->
+            </div>
+        </div>
+    </div>
+
+    <script src="js/app.js"></script>
+</body>
+</html>
